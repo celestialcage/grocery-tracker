@@ -1824,14 +1824,29 @@ class FoodStockServiceIntegrationTest {
             // given
 
             // when
-            Page<FoodStockListResponse> result = foodStockService.searchPage(
+            Page<FoodStockListResponse> firstPage = foodStockService.searchPage(
                     actor.getId(),
                     household.getId(),
                     new FoodStockSearchCondition(
                             null, null, null
                     ),
                     PageRequest.of(
-                            0, 10,
+                            0, 2,
+                            Sort.by(
+                                    Sort.Direction.ASC,
+                                    "expiresAt"
+                            )
+                    )
+            );
+
+            Page<FoodStockListResponse> secondPage = foodStockService.searchPage(
+                    actor.getId(),
+                    household.getId(),
+                    new FoodStockSearchCondition(
+                            null, null, null
+                    ),
+                    PageRequest.of(
+                            1, 2,
                             Sort.by(
                                     Sort.Direction.ASC,
                                     "expiresAt"
@@ -1840,33 +1855,36 @@ class FoodStockServiceIntegrationTest {
             );
 
             // then
-            assertThat(result.getContent())
+            assertThat(firstPage.getContent())
                     .extracting(FoodStockListResponse::stockId)
-                    .containsExactly(milkStockId, froYoStockId, dubuStockId, eggStockId);
+                    .containsExactly(milkStockId, froYoStockId);
+
+            assertThat(secondPage.getContent())
+                    .extracting(FoodStockListResponse::stockId)
+                    .containsExactly(dubuStockId, eggStockId);
+        }
+
+        @Test
+        @DisplayName("검색 쿼리 실행 계획 확인")
+        void check_explain_plan() {
+            List<?> plan = em.createNativeQuery("""
+            EXPLAIN (ANALYZE, BUFFERS)
+            SELECT fs.*
+            FROM food_stocks fs
+            WHERE fs.household_id = :householdId
+            ORDER BY fs.expires_at ASC NULLS LAST,
+                     fs.food_stock_id DESC
+            LIMIT 10 OFFSET 0
+            """)
+                    .setParameter("householdId", household.getId())
+                    .getResultList();
+
+            plan.forEach(System.out::println);
         }
 
     }
 
-    @Test
-    @DisplayName("EXPLAIN ANALYZE 때문에...")
-    void check_explain_plan() {
-        // 1. (필요시) 테스트용 더미 데이터 세팅
-        // 또는 SQL 한 방으로 수만 건 넣기 (아래 참고)
 
-        // 2. 실행계획 조회
-        List<String> plan = em.createNativeQuery("""
-                EXPLAIN (ANALYZE, BUFFERS)
-                        SELECT fs.* 
-                        FROM food_stocks fs 
-                        WHERE fs.household_id = 1 
-                        ORDER BY fs.expires_at ASC NULLS LAST,
-                                fs.food_stock_id DESC
-                        LIMIT 10 OFFSET 0
-                """).getResultList();
-
-        // 3. 콘솔에 출력
-        plan.forEach(System.out::println);
-    }
 
 
     // ===== 프라이빗 헬퍼 =====
