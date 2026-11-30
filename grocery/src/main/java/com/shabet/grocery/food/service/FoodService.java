@@ -1,6 +1,7 @@
 package com.shabet.grocery.food.service;
 
 import com.shabet.grocery.food.domain.*;
+import com.shabet.grocery.food.dto.FoodResponse;
 import com.shabet.grocery.food.repository.FoodRepository;
 import com.shabet.grocery.household.domain.Household;
 import com.shabet.grocery.household.repository.HouseholdRepository;
@@ -26,7 +27,7 @@ public class FoodService {
 
     // todo: 이후 dto 반환으로 변경할 것
     @Transactional(readOnly = true)
-    public List<Food> findAvailableFoods(Long userId, Long householdId) {
+    public List<FoodResponse> findAvailableFoods(Long userId, Long householdId) {
 
         accessValidator.requireMember(householdId, userId);
 
@@ -41,7 +42,9 @@ public class FoodService {
                 householdId
         ));
 
-        return foods;
+        return foods.stream()
+                .map(FoodResponse::from)
+                .toList();
     }
 
     @Transactional

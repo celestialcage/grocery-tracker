@@ -226,9 +226,13 @@ public class StockHistoryQueryIntegrationTest {
     @DisplayName("동일 발생 시각의 보조 정렬")
     void get_same_occur_time_order() {
         // given
-        Instant now = Instant.now();
-
         Long stockId = registerMilk();
+
+        StockHistory registered = stockHistoryRepository
+                .findAllByFoodStock_Id(stockId)
+                .getFirst();
+
+        Instant occurredAt = registered.getOccurredAt().plusSeconds(1);
 
         FoodStock savedStock = stockRepository.findById(stockId).orElseThrow();
 
@@ -237,7 +241,7 @@ public class StockHistoryQueryIntegrationTest {
                 actor,
                 new BigDecimal("650"),
                 QuantityAccuracy.ESTIMATED,
-                now
+                occurredAt
         );
 
         StockHistory history2 = StockHistory.adjusted(
@@ -245,7 +249,7 @@ public class StockHistoryQueryIntegrationTest {
                 actor,
                 new BigDecimal("600"),
                 QuantityAccuracy.ESTIMATED,
-                now
+                occurredAt
         );
 
         StockHistory history3 = StockHistory.adjusted(
@@ -253,7 +257,7 @@ public class StockHistoryQueryIntegrationTest {
                 actor,
                 new BigDecimal("550"),
                 QuantityAccuracy.ESTIMATED,
-                now
+                occurredAt
         );
 
         stockHistoryRepository.save(history);
@@ -265,9 +269,14 @@ public class StockHistoryQueryIntegrationTest {
                 foodStockService.getHistories(actor.getId(), household.getId(), stockId);
 
         // then
-        assertThat(result.get(1).historyId()).isEqualTo(history3.getId());
-        assertThat(result.get(2).historyId()).isEqualTo(history2.getId());
-        assertThat(result.get(3).historyId()).isEqualTo(history.getId());
+        assertThat(result)
+                .extracting(StockHistoryResponse::historyId)
+                .containsExactly(
+                        history3.getId(),
+                        history2.getId(),
+                        history.getId(),
+                        registered.getId()
+                );
     }
 
 
@@ -287,10 +296,14 @@ public class StockHistoryQueryIntegrationTest {
                 actor.getId(), household.getId(), milkId2
         );
 
-        // then
+        // then - 지난 테스트는 result가 빈 리스트여도 테스트가 통과하므로 단언문 수정
         assertThat(result)
-                .extracting(StockHistoryResponse::historyId)
-                .doesNotContain(result2.getFirst().historyId());
+                .extracting(StockHistoryResponse::stockId)
+                        .containsExactly(milkId);
+
+        assertThat(result2)
+                .extracting(StockHistoryResponse::stockId)
+                .containsExactly(milkId2);
     }
 
 
@@ -343,12 +356,14 @@ public class StockHistoryQueryIntegrationTest {
     @DisplayName("존재하지 않는 재고 조회")
     void throw_no_such_element_exception_stock() {
         // given
-        Long someId = 338L;
+        Long nonexistentId = Long.MAX_VALUE;
 
         // when & then
+        assertThat(stockRepository.existsById(nonexistentId)).isFalse();
+
         assertThatThrownBy(() ->
                 foodStockService.getHistories(
-                        actor.getId(), household.getId(), someId
+                        actor.getId(), household.getId(), nonexistentId
                 )
         ).isInstanceOf(NoSuchElementException.class);
     }
