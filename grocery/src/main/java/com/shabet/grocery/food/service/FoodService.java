@@ -25,7 +25,6 @@ public class FoodService {
     private final HouseholdRepository householdRepository;
     private final HouseholdAccessValidator accessValidator;
 
-    // todo: 이후 dto 반환으로 변경할 것
     @Transactional(readOnly = true)
     public List<FoodResponse> findAvailableFoods(Long userId, Long householdId) {
 
