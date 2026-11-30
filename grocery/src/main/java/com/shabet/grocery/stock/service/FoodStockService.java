@@ -12,6 +12,7 @@ import com.shabet.grocery.stock.domain.StockHistory;
 import com.shabet.grocery.stock.dto.FoodStockDetailResponse;
 import com.shabet.grocery.stock.dto.FoodStockListResponse;
 import com.shabet.grocery.stock.dto.FoodStockSearchCondition;
+import com.shabet.grocery.stock.dto.StockHistoryResponse;
 import com.shabet.grocery.stock.repository.FoodStockRepository;
 import com.shabet.grocery.stock.repository.StockHistoryRepository;
 import com.shabet.grocery.user.domain.User;
@@ -27,6 +28,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -270,6 +272,20 @@ public class FoodStockService {
         return foodStockRepository
                 .searchPage(householdId, condition, pageable)
                 .map(FoodStockListResponse::from);
+    }
+
+    // stock history 메서드
+    @Transactional(readOnly = true)
+    public List<StockHistoryResponse> getHistories(
+            Long actorUserId,
+            Long householdId,
+            Long stockId
+    ) {
+        findAccessibleStock(actorUserId, householdId, stockId);
+
+        return stockHistoryRepository.findAllByFoodStock_IdAndFoodStock_Household_IdOrderByOccurredAtDescIdDesc(
+                stockId, householdId
+        ).stream().map(StockHistoryResponse::from).toList();
     }
 
     private void validateAvailableFood(Food food, Household household) {

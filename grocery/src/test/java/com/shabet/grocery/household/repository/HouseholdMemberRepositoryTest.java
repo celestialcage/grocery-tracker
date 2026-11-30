@@ -1,6 +1,7 @@
 package com.shabet.grocery.household.repository;
 
 import com.shabet.grocery.config.JpaConfig;
+import com.shabet.grocery.config.QuerydslConfig;
 import com.shabet.grocery.config.TestcontainersConfiguration;
 import com.shabet.grocery.household.domain.Household;
 import com.shabet.grocery.household.domain.HouseholdMember;
@@ -24,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @ActiveProfiles("test")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE) // embedded db 말고 test container
-@Import({TestcontainersConfiguration.class, JpaConfig.class}) // @EnableJpaAuditing도 써야하고 그래서
+@Import({TestcontainersConfiguration.class, JpaConfig.class, QuerydslConfig.class}) // @EnableJpaAuditing도 써야하고 그래서
 class HouseholdMemberRepositoryTest {
 
     @Autowired
