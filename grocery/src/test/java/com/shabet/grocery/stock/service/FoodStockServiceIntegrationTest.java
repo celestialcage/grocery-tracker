@@ -20,6 +20,7 @@ import com.shabet.grocery.stock.repository.FoodStockRepository;
 import com.shabet.grocery.stock.repository.StockHistoryRepository;
 import com.shabet.grocery.user.domain.User;
 import com.shabet.grocery.user.repository.UserRepository;
+import jakarta.persistence.EntityManager;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +35,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.math.BigDecimal;
@@ -52,20 +54,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Import(TestcontainersConfiguration.class)
 class FoodStockServiceIntegrationTest {
 
-    @Autowired
-    FoodStockService foodStockService;
-    @Autowired
-    UserRepository userRepository;
-    @Autowired
-    HouseholdRepository householdRepository;
-    @Autowired
-    HouseholdMemberRepository memberRepository;
-    @Autowired
-    FoodRepository foodRepository;
-    @Autowired
-    FoodStockRepository stockRepository;
-    @Autowired
-    StockHistoryRepository historyRepository;
+    @Autowired FoodStockService foodStockService;
+    @Autowired UserRepository userRepository;
+    @Autowired HouseholdRepository householdRepository;
+    @Autowired HouseholdMemberRepository memberRepository;
+    @Autowired FoodRepository foodRepository;
+    @Autowired FoodStockRepository stockRepository;
+    @Autowired StockHistoryRepository historyRepository;
+
+    // EXPLAIN ANALYZE 때문에
+    @Autowired EntityManager em;
 
     private User actor;
     private Household household;
@@ -984,7 +982,7 @@ class FoodStockServiceIntegrationTest {
                     StockUnit.ML
             );
 
-            milkStockId = registerStock(milk, "매일우유");
+            milkStockId = registerStock(milk, "매일우유", StorageType.REFRIGERATED, LocalDate.of(2026, 11, 20));
             eggStockId = registerStock(egg, "초록농장 계란");
             dubuStockId = registerStock(dubu, "풀무원 두부");
             froYoStockId = registerStock(froYo, null, StorageType.FROZEN);
@@ -1486,7 +1484,7 @@ class FoodStockServiceIntegrationTest {
             // then
             assertThat(result)
                     .extracting(FoodStockListResponse::stockId)
-                    .containsExactlyInAnyOrder(twentyNinth, milkStockId, eggStockId, froYoStockId, dubuStockId)
+                    .containsExactlyInAnyOrder(twentyNinth, eggStockId, froYoStockId, dubuStockId)
                     .doesNotContain(expiryDateNull, twentyEighth);
         }
 
@@ -1529,8 +1527,8 @@ class FoodStockServiceIntegrationTest {
             // then
             assertThat(result)
                     .extracting(FoodStockListResponse::stockId)
-                    .containsExactlyInAnyOrder(twentyNinth, twentyEighth)
-                    .doesNotContain(expiryDateNull, milkStockId, eggStockId, froYoStockId, dubuStockId);
+                    .containsExactlyInAnyOrder(twentyNinth, twentyEighth, milkStockId)
+                    .doesNotContain(expiryDateNull, eggStockId, froYoStockId, dubuStockId);
         }
 
         // search_by_expiration_range와 동일한듯해서 제외
@@ -1743,6 +1741,131 @@ class FoodStockServiceIntegrationTest {
             assertThat(result.getContent()).isEmpty();
         }
 
+        // 정렬 추가
+        @Test
+        @DisplayName("소비기한 오름차순")
+        void search_page_order_by_expiration_asc() {
+            // given
+            Long noExpiryStockId = registerStock(
+                    egg,
+                    "소비기한 없음",
+                    StorageType.REFRIGERATED,
+                    null
+            );
+
+            // when
+            Page<FoodStockListResponse> result =
+                    foodStockService.searchPage(
+                            actor.getId(),
+                            household.getId(),
+                            new FoodStockSearchCondition(
+                                    null, null, null
+                            ),
+                            PageRequest.of(
+                                    0, 10,
+                                    Sort.by(
+                                            Sort.Direction.ASC,
+                                            "expiresAt"
+                                    )
+                            )
+                    );
+
+            // then
+            assertThat(result.getContent())
+                    .extracting(FoodStockListResponse::stockId)
+                    .containsExactly(
+                            milkStockId, froYoStockId, dubuStockId, eggStockId, noExpiryStockId
+                    );
+        }
+
+        @Test
+        @DisplayName("소비기한 내림차순")
+        void order_by_expiry_date_desc() {
+            // given
+            Long expiryDateNull = registerStock(
+                    froYo,
+                    "소비기한 미등록 상품",
+                    StorageType.FROZEN,
+                    null
+            );
+
+            // when
+            Page<FoodStockListResponse> result = foodStockService.searchPage(
+                    actor.getId(),
+                    household.getId(),
+                    new FoodStockSearchCondition(
+                            null, null, null
+                    ),
+                    PageRequest.of(
+                            0, 10,
+                            Sort.by(
+                                    Sort.Direction.DESC,
+                                    "expiresAt"
+                            )
+                    )
+            );
+
+            // then
+            assertThat(result.getContent())
+                    .extracting(FoodStockListResponse::stockId)
+                    .containsExactly(
+                            froYoStockId,
+                            dubuStockId,
+                            eggStockId,
+                            milkStockId,
+                            expiryDateNull
+                    );
+        }
+
+        // 이거 약간 모르겠음. 위에 이미 포함된 내용 같기도 하고
+        @Test
+        @DisplayName("동일 소비기한 페이징은 id 보조 정렬")
+        void order_same_expiry_date_by_id_desc() {
+            // given
+
+            // when
+            Page<FoodStockListResponse> result = foodStockService.searchPage(
+                    actor.getId(),
+                    household.getId(),
+                    new FoodStockSearchCondition(
+                            null, null, null
+                    ),
+                    PageRequest.of(
+                            0, 10,
+                            Sort.by(
+                                    Sort.Direction.ASC,
+                                    "expiresAt"
+                            )
+                    )
+            );
+
+            // then
+            assertThat(result.getContent())
+                    .extracting(FoodStockListResponse::stockId)
+                    .containsExactly(milkStockId, froYoStockId, dubuStockId, eggStockId);
+        }
+
+    }
+
+    @Test
+    @DisplayName("EXPLAIN ANALYZE 때문에...")
+    void check_explain_plan() {
+        // 1. (필요시) 테스트용 더미 데이터 세팅
+        // 또는 SQL 한 방으로 수만 건 넣기 (아래 참고)
+
+        // 2. 실행계획 조회
+        List<String> plan = em.createNativeQuery("""
+                EXPLAIN (ANALYZE, BUFFERS)
+                        SELECT fs.* 
+                        FROM food_stocks fs 
+                        WHERE fs.household_id = 1 
+                        ORDER BY fs.expires_at ASC NULLS LAST,
+                                fs.food_stock_id DESC
+                        LIMIT 10 OFFSET 0
+                """).getResultList();
+
+        // 3. 콘솔에 출력
+        plan.forEach(System.out::println);
     }
 
 

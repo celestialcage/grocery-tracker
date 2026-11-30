@@ -1,5 +1,6 @@
 package com.shabet.grocery.stock.repository;
 
+import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.Predicate;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.jpa.impl.JPAQueryFactory;
@@ -13,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
@@ -52,7 +54,7 @@ public class FoodStockSearchRepositoryImpl implements FoodStockSearchRepository 
                 .selectFrom(stock)
                 .join(stock.food, food).fetchJoin()
                 .where(searchPredicates(householdId, condition, stock, food))
-                .orderBy(stock.id.desc())
+                .orderBy(resolveOrder(pageable, stock)) // 정렬 추가
                 .offset(pageable.getOffset())
                 .limit(pageable.getPageSize())
                 .fetch();
@@ -137,6 +139,7 @@ public class FoodStockSearchRepositoryImpl implements FoodStockSearchRepository 
                 : stock.expiresAt.loe(to);
     }
 
+    // where 조건 공통화
     private Predicate[] searchPredicates(
             Long householdId,
             FoodStockSearchCondition condition,
@@ -152,6 +155,47 @@ public class FoodStockSearchRepositoryImpl implements FoodStockSearchRepository 
                 depletedEq(stock, condition.depleted()),
                 expiresFromGoe(stock, condition.expiresFrom()),
                 expiresToLoe(stock, condition.expiresTo())
+        };
+    }
+
+    // 정렬
+    private OrderSpecifier<?>[] resolveOrder(
+            Pageable pageable,
+            QFoodStock stock
+    ) {
+        List<Sort.Order> orders = pageable.getSort().stream().toList();
+
+        // 정렬을 지정하지 않으면 기본 ID 내림차순
+        if (orders.isEmpty()) {
+            return new OrderSpecifier<?>[]{stock.id.desc()};
+        }
+
+        // 이번 MVP에서는 정렬 기준 한 개만 지원(유통기한순)
+        if (orders.size() != 1) {
+            throw new IllegalArgumentException(
+                    "정렬 기준은 하나만 지정할 수 있습니다."
+            );
+        }
+
+        Sort.Order order = orders.getFirst();
+
+        return switch (order.getProperty()) {
+            case "id" -> new OrderSpecifier<?>[]{
+                    order.isAscending()
+                            ? stock.id.asc()
+                            : stock.id.desc()
+            };
+
+            case "expiresAt" -> new OrderSpecifier<?>[]{
+                    order.isAscending()
+                            ? stock.expiresAt.asc().nullsLast()
+                            : stock.expiresAt.desc().nullsLast(),
+                    stock.id.desc()
+            };
+
+            default -> throw new IllegalArgumentException(
+                    "지원하지 않는 정렬 기준입니다."
+            );
         };
     }
 }
